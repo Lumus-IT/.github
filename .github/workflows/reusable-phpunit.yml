@@ -1,0 +1,57 @@
+name: Executar testes PHP com PHPUnit
+
+on:
+  workflow_call:
+    inputs:
+      php_version:
+        description: Versão do PHP
+        required: false
+        type: string
+        default: "8.4"
+
+      working_directory:
+        description: Diretório que contém o composer.json
+        required: false
+        type: string
+        default: "."
+
+jobs:
+  tests:
+    name: Executar testes PHP com PHPUnit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Baixar código do projeto
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Configurar PHP e Composer
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ inputs.php_version }}
+          extensions: dom, json, libxml, mbstring, tokenizer, xml, xmlwriter
+          tools: composer:v2
+          coverage: none
+
+      - name: Obter diretório de cache do Composer
+        id: composer-cache
+        working-directory: ${{ inputs.working_directory }}
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+
+      - name: Configurar cache do Composer
+        if: ${{ hashFiles(format('{0}/composer.lock', inputs.working_directory)) != '' }}
+        uses: actions/cache@v6
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: ${{ runner.os }}-composer-${{ inputs.php_version }}-${{ hashFiles(format('{0}/composer.lock', inputs.working_directory)) }}
+
+      - name: Instalar dependências
+        working-directory: ${{ inputs.working_directory }}
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Executar testes
+        working-directory: ${{ inputs.working_directory }}
+        run: APP_ENV=test vendor/bin/phpunit
