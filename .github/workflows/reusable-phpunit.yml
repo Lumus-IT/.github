@@ -4,13 +4,13 @@ on:
   workflow_call:
     inputs:
       php_version:
-        description: Versão do PHP
+        description: Versão da imagem oficial PHP CLI
         required: false
         type: string
         default: "8.4"
 
       working_directory:
-        description: Diretório que contém o composer.json
+        description: Diretório que contém o composer.lock
         required: false
         type: string
         default: "."
@@ -19,27 +19,40 @@ jobs:
   tests:
     name: Executar testes PHP com PHPUnit
     runs-on: ubuntu-latest
+    container:
+      image: php:${{ inputs.php_version }}-cli
     permissions:
       contents: read
+    env:
+      COMPOSER_ALLOW_SUPERUSER: "1"
 
     steps:
+      - name: Preparar ferramentas do ambiente
+        run: |
+          set -eu
+          apt-get update
+          apt-get install -y --no-install-recommends git unzip tar zstd gawk
+          rm -rf /var/lib/apt/lists/*
+
       - name: Baixar código do projeto
         uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - name: Configurar PHP e Composer
-        uses: shivammathur/setup-php@v2
-        with:
-          php-version: ${{ inputs.php_version }}
-          extensions: dom, json, libxml, mbstring, tokenizer, xml, xmlwriter
-          tools: composer:v2
-          coverage: none
+      - name: Instalar Composer 2 de fonte oficial
+        run: |
+          set -eu
+          cd /tmp
+          curl -fsSL https://getcomposer.org/installer -o composer-setup.php
+          checksum="$(curl -fsSL https://composer.github.io/installer.sig)"
+          printf '%s  composer-setup.php\n' "$checksum" | sha384sum --check
+          php composer-setup.php --2 --install-dir=/usr/local/bin --filename=composer
+          rm composer-setup.php
 
       - name: Obter diretório de cache do Composer
         id: composer-cache
         working-directory: ${{ inputs.working_directory }}
-        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+        run: echo "dir=$(composer config cache-files-dir --absolute)" >> "$GITHUB_OUTPUT"
 
       - name: Configurar cache do Composer
         if: ${{ hashFiles(format('{0}/composer.lock', inputs.working_directory)) != '' }}
@@ -48,10 +61,14 @@ jobs:
           path: ${{ steps.composer-cache.outputs.dir }}
           key: ${{ runner.os }}-composer-${{ inputs.php_version }}-${{ hashFiles(format('{0}/composer.lock', inputs.working_directory)) }}
 
-      - name: Instalar dependências
+      - name: Validar requisitos e instalar dependências de desenvolvimento
         working-directory: ${{ inputs.working_directory }}
-        run: composer install --no-interaction --prefer-dist --no-progress
+        run: |
+          set -eu
+          test -f composer.lock
+          composer check-platform-reqs --lock
+          composer install --no-interaction --prefer-dist --no-progress
 
       - name: Executar testes
         working-directory: ${{ inputs.working_directory }}
-        run: APP_ENV=test vendor/bin/phpunit
+        run: APP_ENV="test" vendor/bin/phpunit
