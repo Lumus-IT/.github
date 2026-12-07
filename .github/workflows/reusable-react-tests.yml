@@ -66,11 +66,19 @@ jobs:
             exit $?
           fi
 
+          if [ -z "$BASE_SHA" ] || [ -z "$HEAD_SHA" ]; then
+            echo "PR em rascunho sem base.sha ou head.sha no evento: não foi possível obter os testes da PR." >&2
+            exit 1
+          fi
+
           # Caminhos relativos ao working_directory, onde o Vitest é executado
-          mapfile -t test_files < <(
-            git diff --name-only --relative --diff-filter=AMR "$BASE_SHA"..."$HEAD_SHA" -- . \
-              | grep -E '\.(test|spec)\.(js|jsx|ts|tsx)$' || true
-          )
+          # Fora de < <(...) para que uma falha do git diff interrompa o job;
+          # o || true cobre apenas o grep sem correspondências
+          if ! changed="$(git diff --name-only --relative --diff-filter=AMR "$BASE_SHA"..."$HEAD_SHA" -- .)"; then
+            echo "Falha ao comparar $BASE_SHA...$HEAD_SHA: não foi possível obter os testes da PR." >&2
+            exit 1
+          fi
+          mapfile -t test_files < <(printf '%s\n' "$changed" | grep -E '\.(test|spec)\.(js|jsx|ts|tsx)$' || true)
 
           if [ "${#test_files[@]}" -eq 0 ]; then
             echo "PR em rascunho sem arquivos de teste criados ou alterados: nenhum teste executado."

@@ -142,13 +142,59 @@ jobs:
           # O workspace do container pertence a outro usuário
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
+          if [ -z "$BASE_SHA" ] || [ -z "$HEAD_SHA" ]; then
+            echo "PR em rascunho sem base.sha ou head.sha no evento: não foi possível obter os testes da PR." >&2
+            exit 1
+          fi
+
           # Caminhos relativos ao working_directory, onde o PHPUnit é executado
-          mapfile -t test_files < <(
-            git diff --name-only --relative --diff-filter=AMR "$BASE_SHA"..."$HEAD_SHA" -- 'tests/*Test.php'
-          )
+          # Fora de < <(...) para que uma falha do git diff interrompa o job
+          if ! changed="$(git diff --name-only --relative --diff-filter=AMR "$BASE_SHA"..."$HEAD_SHA" -- 'tests/*Test.php')"; then
+            echo "Falha ao comparar $BASE_SHA...$HEAD_SHA: não foi possível obter os testes da PR." >&2
+            exit 1
+          fi
+          changed_files=()
+          if [ -n "$changed" ]; then
+            mapfile -t changed_files <<< "$changed"
+          fi
+
+          if [ "${#changed_files[@]}" -eq 0 ]; then
+            echo "PR em rascunho sem arquivos de teste criados ou alterados: nenhum teste executado."
+            exit 0
+          fi
+
+          # Caminhos explícitos ignoram a seleção de suítes (ex.: --testsuite unit):
+          # mantém só os arquivos que o PHPUnit seleciona com os mesmos argumentos
+          if ! listed="$("${phpunit[@]}" "${phpunit_args[@]}" --list-test-files)"; then
+            echo "Falha ao listar os arquivos de teste selecionados pelo PHPUnit (--list-test-files)." >&2
+            exit 1
+          fi
+          declare -A selected=()
+          while IFS= read -r line; do
+            if [[ "$line" == " - "* ]]; then
+              selected["$(realpath -- "${line# - }")"]=1
+            fi
+          done <<< "$listed"
+
+          # Listagem sem arquivos reconhecidos: formato de saída inesperado ou seleção vazia.
+          # Falha em vez de seguir sem testes.
+          if [ "${#selected[@]}" -eq 0 ]; then
+            echo "O PHPUnit não listou nenhum arquivo de teste com os argumentos informados; saída recebida:" >&2
+            printf '%s\n' "$listed" >&2
+            exit 1
+          fi
+
+          test_files=()
+          for file in "${changed_files[@]}"; do
+            if [ -n "${selected["$(realpath -- "$file")"]:-}" ]; then
+              test_files+=("$file")
+            else
+              echo "Ignorado (fora da seleção do PHPUnit): $file"
+            fi
+          done
 
           if [ "${#test_files[@]}" -eq 0 ]; then
-            echo "PR em rascunho sem arquivos de teste criados ou alterados: nenhum teste executado."
+            echo "PR em rascunho sem arquivos de teste da seleção do PHPUnit: nenhum teste executado."
             exit 0
           fi
 

@@ -317,8 +317,9 @@ oficial `php:<versão>-cli`, sem banco de dados.
 ### Comportamento
 
 Com `only_pr_tests_on_draft: true`, PRs em rascunho executam apenas os arquivos
-`tests/*Test.php` criados, alterados ou renomeados na PR, incluindo subdiretórios.
-Sem esses arquivos, o job termina com sucesso sem executar testes. Nos demais
+`tests/*Test.php` criados, alterados ou renomeados na PR, incluindo subdiretórios,
+respeitando `phpunit_args` (exige suporte a `--list-test-files` no PHPUnit).
+Sem arquivos a executar, o job termina com sucesso sem executar testes. Nos demais
 casos, executa a suíte completa. Inclua `ready_for_review` no gatilho para
 executá-la quando a PR sair de rascunho.
 
