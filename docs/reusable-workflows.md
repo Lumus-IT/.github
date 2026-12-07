@@ -12,6 +12,7 @@ Este repositório também disponibiliza workflows reutilizáveis para automaçõ
 | `.github/workflows/reusable-issue-project-routing.yml`    | Garante item no Project e atualiza `Status` conforme evento | Mutação de Project e, opcionalmente, fechamento de issue |
 | `.github/workflows/reusable-link-pr-issue.yml`            | Vincula PR à issue indicada na branch                       | Mutation do vínculo nativo em **Development**            |
 | `.github/workflows/reusable-react-build.yml`              | Instala dependências, gera e valida o build React           | Validação e publicação opcional do build                 |
+| `.github/workflows/reusable-phpunit.yml`                  | Instala dependências PHP e executa o PHPUnit                | Somente leitura/validação                                |
 
 ## 1) Foundation (`reusable-issue-project-foundation.yml`)
 
@@ -298,3 +299,44 @@ jobs:
 ```
 
 A referência `react-build-v1.0.0` representa a versão estável do workflow após sua publicação.
+
+## 5) Testes PHP (`reusable-phpunit.yml`)
+
+Instala as dependências e executa o PHPUnit com `APP_ENV=test` na imagem
+oficial `php:<versão>-cli`, sem banco de dados.
+
+### Inputs
+
+- `php_version` (string, opcional, default `8.4`)
+- `working_directory` (string, opcional, default `.`): diretório do `composer.lock`.
+- `setup_script` (string, opcional, default vazio): script Bash relativo ao `working_directory`, executado após instalar dependências e antes dos testes.
+- `phpunit_args` (string, opcional, default vazio): argumentos extras separados por espaço, sem tratamento de aspas ou curingas.
+- `php_memory_limit` (string, opcional, default vazio): limite de memória do PHPUnit; vazio mantém o padrão da imagem.
+- `only_pr_tests_on_draft` (boolean, opcional, default `false`): limita os testes em PRs em rascunho.
+
+### Comportamento
+
+Com `only_pr_tests_on_draft: true`, PRs em rascunho executam apenas os arquivos
+`tests/*Test.php` criados, alterados ou renomeados na PR, incluindo subdiretórios.
+Sem esses arquivos, o job termina com sucesso sem executar testes. Nos demais
+casos, executa a suíte completa. Inclua `ready_for_review` no gatilho para
+executá-la quando a PR sair de rascunho.
+
+### Exemplo de caller
+
+```yaml
+name: Testes PHP
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  phpunit:
+    uses: Lumus-IT/.github/.github/workflows/reusable-phpunit.yml@reusable-workflows-v7
+    with:
+      only_pr_tests_on_draft: true
+```
